@@ -3,13 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Calendario de Vacaciones — Equipo</title>
+  <title>Calendario de Vacaciones — Equipo (v2)</title>
   <meta name="description" content="Carga vacaciones del equipo y visualizalas en un calendario tipo timeline.">
-  <link rel="icon" href="assets/favicon.png">
   <style>
     :root{
       --bg:#0e1116; --panel:#141b24; --mut:#b6c2d0; --text:#e8f0fb;
-      --grid:#223047; --accent:#8EB0A8; --accent2:#FCD266; --danger:#d66; --ok:#6ad;
+      --grid:#223047; --accent:#8EB0A8; --accent2:#FCD266; --danger:#e49;
     }
     *{box-sizing:border-box}
     html,body{height:100%}
@@ -25,7 +24,7 @@
     .actions{display:flex; gap:8px; align-items:end}
     .btn{background:var(--accent); color:#06231f; padding:10px 14px; border-radius:12px; border:0; font-weight:700; cursor:pointer}
     .btn.ghost{background:transparent; color:var(--accent); outline:1.5px solid var(--accent);}
-    .btn.red{background:transparent; color:#e49; outline:1.5px solid #e49;}
+    .btn.red{background:transparent; color:var(--danger); outline:1.5px solid var(--danger);}
     .bar{position:absolute; top:4px; height:22px; border-radius:999px; display:flex; align-items:center; justify-content:center; font-size:.78rem; color:#0e1116; font-weight:800; padding:0 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border:1px solid rgba(0,0,0,.3)}
     .timeline{overflow:auto; border:1px solid #1f2a3a; border-radius:16px; background:#0f1621}
     .tl-head, .tl-row{display:grid; position:relative}
@@ -45,9 +44,10 @@
     .table th,.table td{border-bottom:1px dashed #213148; padding:8px}
     .table th{color:#9fb1c8; font-weight:600; text-align:left}
     .tag{font-size:.75rem; background:#112033; border:1px solid #213148; padding:2px 6px; border-radius:999px; color:#9fb1c8}
-    .right{float:right}
+    .right{margin-left:auto}
     .today-line{position:absolute; top:0; bottom:0; width:2px; background:var(--accent2); opacity:.9}
     .empty{color:#7f8fa3; padding:14px}
+    .toast{position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#112033; border:1px solid #1f2a3a; color:#c8d4e4; padding:10px 14px; border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.25); display:none}
     @media (max-width:860px){
       .row{grid-template-columns:1fr 1fr 1fr; gap:10px}
       .actions{grid-column:1/-1}
@@ -56,7 +56,7 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>📆 Vacaciones del Equipo</h1>
+    <h1>📆 Vacaciones del Equipo (v2)</h1>
     <div class="panel">
       <div class="row">
         <div class="field">
@@ -77,11 +77,11 @@
         </div>
       </div>
       <div class="actions" style="margin-top:10px">
-        <button id="add" class="btn">Agregar</button>
-        <button id="clear" class="btn red">Borrar todo</button>
-        <button id="export" class="btn ghost">Exportar JSON</button>
+        <button id="add" type="button" class="btn">Agregar</button>
+        <button id="clear" type="button" class="btn red">Borrar todo</button>
+        <button id="export" type="button" class="btn ghost">Exportar JSON</button>
         <input id="importFile" type="file" accept=".json" style="display:none">
-        <button id="importBtn" class="btn ghost">Importar JSON</button>
+        <button id="importBtn" type="button" class="btn ghost">Importar JSON</button>
         <span class="right tag" id="count">0 items</span>
       </div>
     </div>
@@ -95,9 +95,7 @@
           <span class="pill">Hoy marcado</span>
         </div>
       </div>
-      <div id="timeline" class="timeline">
-        <!-- timeline rendered here -->
-      </div>
+      <div id="timeline" class="timeline"></div>
     </div>
 
     <div class="panel">
@@ -113,10 +111,17 @@
     </div>
   </div>
 
+  <div id="toast" class="toast"></div>
+
   <script>
     const $ = sel => document.querySelector(sel);
     const $$ = sel => Array.from(document.querySelectorAll(sel));
-    const dataKey = "vacaciones-team-v1";
+    const toast = $("#toast");
+    function showToast(msg){ toast.textContent = msg; toast.style.display = "block"; setTimeout(()=>toast.style.display="none", 1800); }
+
+    function uuid(){ if(window.crypto && crypto.randomUUID) return crypto.randomUUID(); return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8); }
+
+    const dataKey = "vacaciones-team-v2";
     const nameI = $("#name"), startI = $("#start"), endI = $("#end"), colorI = $("#color");
     const addBtn = $("#add"), clearBtn = $("#clear"), exportBtn = $("#export");
     const importBtn = $("#importBtn"), importFile = $("#importFile");
@@ -125,251 +130,142 @@
     const tbody = $("#tbody");
     const count = $("#count");
 
-    function loadData(){
-      try { return JSON.parse(localStorage.getItem(dataKey)) || []; } catch(e){ return []; }
-    }
-    function saveData(arr){
-      localStorage.setItem(dataKey, JSON.stringify(arr));
-      count.textContent = (arr.length) + " items";
-    }
+    function loadData(){ try { return JSON.parse(localStorage.getItem(dataKey)) || []; } catch(e){ return []; } }
+    function saveData(arr){ localStorage.setItem(dataKey, JSON.stringify(arr)); count.textContent = (arr.length) + " items"; }
     function fmt(d){ return new Date(d).toISOString().slice(0,10); }
-    function daysBetween(a,b){
-      const ms = (new Date(fmt(b)) - new Date(fmt(a)));
-      return Math.round(ms/86400000) + 1;
-    }
-    function sameDay(a,b){ return fmt(a) === fmt(b); }
+    function daysBetween(a,b){ const ms = (new Date(fmt(b)) - new Date(fmt(a))); return Math.round(ms/86400000) + 1; }
 
     let items = loadData();
     saveData(items);
 
-    // Default month = current
-    (function initMonth(){
-      const now = new Date();
-      const ym = now.toISOString().slice(0,7);
-      monthI.value = ym;
-    })();
+    (function initMonth(){ const now = new Date(); const ym = now.toISOString().slice(0,7); monthI.value = ym; })();
 
-    // Sample data if empty
-    if(items.length===0){
-      const today = new Date();
-      const y = today.getFullYear(), m = today.getMonth()+1;
-      const pad = n => (n<10? "0"+n:n);
-      items = [
-        {id:crypto.randomUUID(), name:"Emi",  start:`${y}-${pad(m)}-05`, end:`${y}-${pad(m)}-14`, color:"#8EB0A8"},
-        {id:crypto.randomUUID(), name:"Sole", start:`${y}-${pad(m)}-20`, end:`${y}-${pad(m)}-28`, color:"#FCD266"},
-        {id:crypto.randomUUID(), name:"Beni", start:`${y}-${pad(m)}-12`, end:`${y}-${pad(m)}-16`, color:"#A88BFA"},
-      ];
-      saveData(items);
-    }
+    startI.addEventListener("change", ()=>{
+      if(!startI.value) return;
+      const d = new Date(startI.value);
+      const year = d.getFullYear(), month = d.getMonth()+1;
+      const pad = n=> n<10? "0"+n:n;
+      endI.min = startI.value;
+      if(!endI.value || new Date(endI.value) < new Date(startI.value)){
+        endI.value = `${year}-${pad(month)}-${pad(d.getDate())}`;
+      }
+      monthI.value = `${year}-${pad(month)}`;
+      renderTimeline();
+    });
+    endI.addEventListener("change", ()=>{
+      if(startI.value && endI.value && new Date(endI.value) < new Date(startI.value)){
+        endI.value = startI.value; showToast("La fecha fin no puede ser menor que inicio. Ajusté al mismo día.");
+      }
+    });
 
     function renderTable(){
       tbody.innerHTML = "";
-      if(items.length===0){
-        tbody.innerHTML = '<tr><td colspan="5" class="empty">Sin datos.</td></tr>';
-        return;
-      }
-      for(const it of items.sort((a,b)=> a.start.localeCompare(b.start))){
+      if(items.length===0){ tbody.innerHTML = '<tr><td colspan="5" class="empty">Sin datos.</td></tr>'; return; }
+      for(const it of items.slice().sort((a,b)=> a.start.localeCompare(b.start))){
         const tr = document.createElement("tr");
         const days = daysBetween(it.start, it.end);
-        tr.innerHTML = \`
-          <td><span class="color-dot" style="background:\${it.color}"></span> \${it.name}</td>
-          <td>\${it.start}</td>
-          <td>\${it.end}</td>
-          <td>\${days}</td>
+        tr.innerHTML = `
+          <td><span class="color-dot" style="background:${it.color}"></span> ${it.name}</td>
+          <td>${it.start}</td>
+          <td>${it.end}</td>
+          <td>${days}</td>
           <td style="text-align:right">
-            <button class="btn ghost" data-edit="\${it.id}">Editar</button>
-            <button class="btn red" data-del="\${it.id}">Eliminar</button>
+            <button type="button" class="btn ghost" data-edit="${it.id}">Editar</button>
+            <button type="button" class="btn red" data-del="${it.id}">Eliminar</button>
           </td>
-        \`;
+        `;
         tbody.appendChild(tr);
       }
     }
 
-    function groupByName(arr){
-      const map = new Map();
-      for(const it of arr){
-        if(!map.has(it.name)) map.set(it.name, []);
-        map.get(it.name).push(it);
-      }
-      return Array.from(map.entries());
-    }
+    function groupByName(arr){ const map = new Map(); for(const it of arr){ if(!map.has(it.name)) map.set(it.name, []); map.get(it.name).push(it); } return Array.from(map.entries()); }
 
     function renderTimeline(){
-      const ym = monthI.value; // "2025-09"
+      const ym = monthI.value; if(!ym){ timeline.innerHTML = '<div class="empty">Elegí un mes</div>'; return; }
       const year = parseInt(ym.slice(0,4),10), month = parseInt(ym.slice(5,7),10);
-      const first = new Date(year, month-1, 1);
       const daysInMonth = new Date(year, month, 0).getDate();
-      const gridCols = daysInMonth + 1; // +1 for left sticky column
       const rows = groupByName(items);
+      timeline.innerHTML = "";
 
-      // Build header
-      const head = document.createElement("div");
-      head.className = "tl-head";
-      head.style.gridTemplateColumns = \`200px repeat(\${daysInMonth}, 1fr)\`;
+      const head = document.createElement("div"); head.className = "tl-head"; head.style.gridTemplateColumns = `200px repeat(${daysInMonth}, 1fr)`;
+      const left = document.createElement("div"); left.className = "leftcol"; left.textContent = "Persona / Día"; head.appendChild(left);
+      for(let d=1; d<=daysInMonth; d++){ const cell = document.createElement("div"); cell.className = "tl-cell"; const dt = new Date(year, month-1, d); if(dt.getDay()===0 || dt.getDay()===6) cell.classList.add("weekend"); cell.textContent = d; head.appendChild(cell); }
+      timeline.appendChild(head);
 
-      // Left sticky label
-      const left = document.createElement("div");
-      left.className = "leftcol";
-      left.textContent = "Persona / Día";
-      head.appendChild(left);
-
-      // Day cells
-      for(let d=1; d<=daysInMonth; d++){
-        const cell = document.createElement("div");
-        cell.className = "tl-cell";
-        const dt = new Date(year, month-1, d);
-        const isWE = (dt.getDay()===0 || dt.getDay()===6);
-        if(isWE) cell.classList.add("weekend");
-        cell.textContent = d;
-        head.appendChild(cell);
-      }
-
-      // Build body
       const bodyFrag = document.createDocumentFragment();
+      const monthStart = new Date(year, month-1, 1);
+      const monthEnd   = new Date(year, month-1, daysInMonth);
+
       for(const [name, arr] of rows){
-        const row = document.createElement("div");
-        row.className = "tl-row";
-        row.style.gridTemplateColumns = \`200px repeat(\${daysInMonth}, 1fr)\`;
+        const row = document.createElement("div"); row.className = "tl-row"; row.style.gridTemplateColumns = `200px repeat(${daysInMonth}, 1fr)`;
+        const lc = document.createElement("div"); lc.className = "leftcol"; lc.innerHTML = `<div class="name"><div class="color-dot" style="background:${arr[0].color}"></div><strong>${name}</strong></div>`; row.appendChild(lc);
+        for(let d=1; d<=daysInMonth; d++){ const dt = new Date(year, month-1, d); const cell = document.createElement("div"); cell.className = "tl-cell"; if(dt.getDay()===0 || dt.getDay()===6) cell.classList.add("weekend"); row.appendChild(cell); }
 
-        // Left name cell
-        const lc = document.createElement("div");
-        lc.className = "leftcol";
-        lc.innerHTML = \`<div class="name"><div class="color-dot" style="background:\${arr[0].color}"></div><strong>\${name}</strong></div>\`;
-        row.appendChild(lc);
-
-        // Grid cells
-        for(let d=1; d<=daysInMonth; d++){
-          const dt = new Date(year, month-1, d);
-          const cell = document.createElement("div");
-          cell.className = "tl-cell";
-          const isWE = (dt.getDay()===0 || dt.getDay()===6);
-          if(isWE) cell.classList.add("weekend");
-          row.appendChild(cell);
-        }
-
-        // Bars for this person (relative to month)
-        const grid = row;
-        // absolute positioning overlay container:
-        const overlay = document.createElement("div");
-        overlay.className = "grid";
-        overlay.style.gridColumn = "2 / -1";
-        overlay.style.gridRow = "1 / 2";
-        overlay.style.position = "relative";
-        overlay.style.height = "32px";
-        row.appendChild(overlay);
-
-        const monthStart = new Date(year, month-1, 1);
-        const monthEnd   = new Date(year, month-1, daysInMonth);
+        const overlay = document.createElement("div"); overlay.className = "grid"; overlay.style.gridColumn = "2 / -1"; overlay.style.gridRow = "1 / 2"; overlay.style.position = "relative"; overlay.style.height = "32px"; row.appendChild(overlay);
 
         for(const it of arr){
-          const s = new Date(it.start);
-          const e = new Date(it.end);
-          // Check overlap
+          const s = new Date(it.start), e = new Date(it.end);
           if(e < monthStart || s > monthEnd) continue;
           const clampedStart = s < monthStart ? monthStart : s;
           const clampedEnd   = e > monthEnd ? monthEnd : e;
-
-          const startDay = clampedStart.getDate();
-          const endDay = clampedEnd.getDate();
-          const leftPct = ((startDay-1) / daysInMonth) * 100;
-          const widthPct = ((endDay - startDay + 1) / daysInMonth) * 100;
-
-          const bar = document.createElement("div");
-          bar.className = "bar";
-          bar.style.left = leftPct + "%";
-          bar.style.width = widthPct + "%";
-          bar.style.background = it.color || "#8EB0A8";
-          bar.textContent = name;
-          overlay.appendChild(bar);
+          const startDay = clampedStart.getDate(); const endDay = clampedEnd.getDate();
+          const leftPct = ((startDay-1)/daysInMonth)*100; const widthPct = ((endDay-startDay+1)/daysInMonth)*100;
+          const bar = document.createElement("div"); bar.className = "bar"; bar.style.left = leftPct + "%"; bar.style.width = widthPct + "%"; bar.style.background = it.color || "#8EB0A8"; bar.textContent = name; overlay.appendChild(bar);
         }
-
         bodyFrag.appendChild(row);
       }
+      timeline.appendChild(bodyFrag);
 
-      // Today marker (if matches selected month)
       const now = new Date();
       if(now.getFullYear()===year && (now.getMonth()+1)===month){
         const todayPos = ((now.getDate()-0.5)/daysInMonth)*100;
-        const line = document.createElement("div");
-        line.className = "today-line";
-        line.style.left = \`calc(200px + \${todayPos}%)\`;
-        line.style.position = "sticky";
-        line.style.zIndex = 3;
-        timeline.appendChild(line);
+        const line = document.createElement("div"); line.className = "today-line"; line.style.left = `calc(200px + ${todayPos}%)`; line.style.position = "sticky"; line.style.zIndex = 3; timeline.appendChild(line);
       }
-
-      // Render
-      timeline.innerHTML = "";
-      timeline.appendChild(head);
-      timeline.appendChild(bodyFrag);
     }
 
     function addItem(){
-      const name = nameI.value.trim();
-      const s = startI.value, e = endI.value;
-      if(!name || !s || !e) return alert("Completá nombre, inicio y fin.");
-      if(new Date(e) < new Date(s)) return alert("La fecha fin no puede ser menor a inicio.");
-      const color = colorI.value || "#8EB0A8";
-      items.push({id: crypto.randomUUID(), name, start:s, end:e, color});
-      saveData(items);
-      nameI.value = ""; // keep color
-      renderTable(); renderTimeline();
+      try{
+        const name = (nameI.value || "").trim();
+        const s = startI.value, e = endI.value;
+        if(!name || !s || !e){ showToast("Completá nombre, inicio y fin"); return; }
+        if(new Date(e) < new Date(s)){ showToast("Fin no puede ser menor a inicio"); return; }
+        const color = colorI.value || "#8EB0A8";
+        items.push({id: uuid(), name, start:s, end:e, color});
+        saveData(items); renderTable(); renderTimeline(); nameI.value = ""; showToast("Agregado ✔");
+      }catch(err){ console.error(err); showToast("Error al agregar"); }
     }
 
-    function delItem(id){
-      items = items.filter(x=>x.id!==id);
-      saveData(items);
-      renderTable(); renderTimeline();
-    }
-
+    function delItem(id){ items = items.filter(x=>x.id!==id); saveData(items); renderTable(); renderTimeline(); showToast("Eliminado"); }
     function editItem(id){
-      const it = items.find(x=>x.id===id);
-      if(!it) return;
+      const it = items.find(x=>x.id===id); if(!it) return;
       const name = prompt("Nombre:", it.name) ?? it.name;
       const s = prompt("Inicio (YYYY-MM-DD):", it.start) ?? it.start;
       const e = prompt("Fin (YYYY-MM-DD):", it.end) ?? it.end;
       const c = prompt("Color (#hex):", it.color) ?? it.color;
-      if(name.trim() && s && e){
-        it.name = name.trim(); it.start = s; it.end = e; it.color = c;
-        saveData(items); renderTable(); renderTimeline();
-      }
+      if(name.trim() && s && e && new Date(e)>=new Date(s)){ it.name = name.trim(); it.start = s; it.end = e; it.color = c; saveData(items); renderTable(); renderTimeline(); showToast("Editado"); }
+      else{ showToast("Valores inválidos"); }
     }
 
-    addBtn.onclick = addItem;
-    clearBtn.onclick = ()=>{
-      if(confirm("¿Borrar todos los registros?")){ items = []; saveData(items); renderTable(); renderTimeline(); }
-    };
-    exportBtn.onclick = ()=>{
-      const blob = new Blob([JSON.stringify(items, null, 2)], {type:"application/json"});
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = "vacaciones.json"; a.click();
-      URL.revokeObjectURL(url);
-    };
-    importBtn.onclick = ()=> importFile.click();
-    importFile.onchange = (e)=>{
-      const f = e.target.files[0]; if(!f) return;
-      const reader = new FileReader();
-      reader.onload = ()=>{
-        try{
-          const arr = JSON.parse(reader.result);
-          if(!Array.isArray(arr)) throw new Error("Formato inválido");
-          items = arr; saveData(items); renderTable(); renderTimeline();
-        }catch(err){ alert("JSON inválido"); }
-      };
-      reader.readAsText(f);
-    };
+    $("#add").addEventListener("click", addItem);
+    $("#clear").addEventListener("click", ()=>{ if(confirm("¿Borrar todos los registros?")){ items = []; saveData(items); renderTable(); renderTimeline(); showToast("Todo borrado"); } });
+    $("#export").addEventListener("click", ()=>{ const blob = new Blob([JSON.stringify(items, null, 2)], {type:"application/json"}); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "vacaciones.json"; a.click(); URL.revokeObjectURL(url); });
+    $("#importBtn").addEventListener("click", ()=> $("#importFile").click());
+    $("#importFile").addEventListener("change", (e)=>{ const f = e.target.files[0]; if(!f) return; const reader = new FileReader(); reader.onload = ()=>{ try{ const arr = JSON.parse(reader.result); if(!Array.isArray(arr)) throw new Error("Formato inválido"); items = arr; saveData(items); renderTable(); renderTimeline(); showToast("Importado"); }catch(err){ showToast("JSON inválido"); } }; reader.readAsText(f); });
 
-    tbody.addEventListener("click", (e)=>{
-      const del = e.target.closest("[data-del]");
-      const ed  = e.target.closest("[data-edit]");
-      if(del) delItem(del.getAttribute("data-del"));
-      if(ed)  editItem(ed.getAttribute("data-edit"));
-    });
+    $("#table").addEventListener("click", (e)=>{ const del = e.target.closest("[data-del]"); const ed = e.target.closest("[data-edit]"); if(del) delItem(del.getAttribute("data-del")); if(ed) editItem(ed.getAttribute("data-edit")); });
 
-    monthI.onchange = renderTimeline;
+    $("#month").addEventListener("change", renderTimeline);
 
-    // Initial paint
+    if(items.length===0){
+      const now = new Date(); const y = now.getFullYear(), m = now.getMonth()+1; const pad = n => (n<10? "0"+n:n);
+      items = [
+        {id:uuid(), name:"Emi",  start:`${y}-${pad(m)}-05`, end:`${y}-${pad(m)}-14`, color:"#8EB0A8"},
+        {id:uuid(), name:"Sole", start:`${y}-${pad(m)}-20`, end:`${y}-${pad(m)}-28`, color:"#FCD266"},
+        {id:uuid(), name:"Beni", start:`${y}-${pad(m)}-12`, end:`${y}-${pad(m)}-16`, color:"#A88BFA"},
+      ];
+      saveData(items);
+    }
+
     renderTable(); renderTimeline();
   </script>
 </body>
